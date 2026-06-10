@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Movie Site</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #141414; color: white; font-family: Arial, sans-serif; }
+        
+        header {
+            background: #000;
+            padding: 20px 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        header h1 { color: #e50914; font-size: 28px; }
+        
+        .search-box {
+            padding: 20px 40px;
+            display: flex;
+            gap: 10px;
+        }
+        .search-box input {
+            padding: 10px 20px;
+            width: 300px;
+            border-radius: 5px;
+            border: none;
+            font-size: 16px;
+        }
+        .search-box button {
+            padding: 10px 20px;
+            background: #e50914;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        h2 { padding: 20px 40px 10px; font-size: 22px; }
+
+        .movies-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 20px;
+            padding: 10px 40px 40px;
+        }
+        .movie-card {
+            background: #1f1f1f;
+            border-radius: 8px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .movie-card:hover { transform: scale(1.05); }
+        .movie-card img {
+            width: 100%;
+            height: 270px;
+            object-fit: cover;
+        }
+        .movie-card .info { padding: 10px; }
+        .movie-card .title { font-size: 14px; font-weight: bold; margin-bottom: 5px; }
+        .movie-card .rating { color: #f5c518; font-size: 13px; }
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 1000;
+            overflow-y: auto;
+        }
+        .modal-content {
+            background: #1f1f1f;
+            margin: 40px auto;
+            width: 90%;
+            max-width: 800px;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .modal-header {
+            position: relative;
+        }
+        .modal-header img {
+            width: 100%;
+            height: 350px;
+            object-fit: cover;
+        }
+        .close-btn {
+            position: absolute;
+            top: 10px; right: 15px;
+            font-size: 30px;
+            cursor: pointer;
+            color: white;
+            background: rgba(0,0,0,0.5);
+            padding: 0 10px;
+            border-radius: 5px;
+        }
+        .modal-body { padding: 20px; }
+        .modal-body h2 { font-size: 24px; margin-bottom: 10px; }
+        .modal-body .meta { color: #aaa; margin-bottom: 15px; font-size: 14px; }
+        .modal-body .overview { line-height: 1.6; margin-bottom: 20px; }
+        .trailer-btn {
+            padding: 12px 25px;
+            background: #e50914;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-bottom: 20px;
+        }
+        .trailer-frame {
+            width: 100%;
+            height: 400px;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>🎬 MovieZone</h1>
+</header>
+
+<div class="search-box">
+    <input type="text" id="searchInput" placeholder="Movie search করুন...">
+    <button onclick="searchMovies()">Search</button>
+</div>
+
+<h2 id="sectionTitle">Popular Movies</h2>
+
+<div class="movies-grid" id="moviesGrid"></div>
+
+<script>
+    const API = "http://127.0.0.1:8000";
+    let currentPage = 1;
+let currentTrailerKey = null;
+
+    async function openMovie(movieId) {
+        currentMovieId = movieId;
+        const res = await fetch(`${API}/movies/${movieId}`);
+        const movie = await res.json();
+
+        document.getElementById("modalTitle").innerText = movie.title;
+        document.getElementById("modalOverview").innerText = movie.overview;
+        document.getElementById("modalMeta").innerText = 
+            `⭐ ${movie.vote_average.toFixed(1)}  |  📅 ${movie.release_date}  |  ⏱ ${movie.runtime} min`;
+
+        const backdrop = movie.backdrop_path
+            ? `https://image.tmdb.org/t/p/w1280${movie.backdrop_path}`
+            : "https://via.placeholder.com/800x350?text=No+Image";
+        document.getElementById("modalBackdrop").src = backdrop;
+
+        const trailer = movie.videos?.results?.find(v => v.type === "Trailer" && v.site === "YouTube");
+        if (trailer) {
+            currentTrailerKey = trailer.key;
+            document.getElementById("trailerBtn").style.display = "block";
+        } else {
+            currentTrailerKey = null;
+            document.getElementById("trailerBtn").style.display = "none";
+        }
+
+        document.getElementById("trailerContainer").innerHTML = "";
+        document.getElementById("movieModal").style.display = "block";
+        loadReviews(movieId);
+    }
+
+    function playTrailer() {
+        document.getElementById("trailerContainer").innerHTML = `
+            <iframe class="trailer-frame" src="https://www.youtube.com/embed/${currentTrailerKey}?autoplay=1" 
+            frameborder="0" allowfullscreen allow="autoplay"></iframe>
+        `;
+    }
+
+    function closeModal() {
+        document.getElementById("movieModal").style.display = "none";
+        document.getElementById("trailerContainer").innerHTML = "";
+    }
+    let currentMovieId = null;
+    let currentMovieTitle = null;
+
+    async function submitReview() {
+        const author = document.getElementById("reviewAuthor").value;
+        const content = document.getElementById("reviewContent").value;
+        const rating = document.getElementById("reviewRating").value;
+
+        if (!author || !content) {
+            alert("নাম এবং মতামত দিন!");
+            return;
+        }
+
+        await fetch(`${API}/reviews?movie_id=${currentMovieId}&movie_title=${encodeURIComponent(currentMovieTitle)}&author=${encodeURIComponent(author)}&content=${encodeURIComponent(content)}&rating=${rating}`, {
+            method: "POST"
+        });
+
+        document.getElementById("reviewAuthor").value = "";
+        document.getElementById("reviewContent").value = "";
+        alert("Review সফলভাবে যোগ হয়েছে!");
+        loadReviews(currentMovieId);
+    }
+
+    async function loadReviews(movieId) {
+        const res = await fetch(`${API}/reviews/${movieId}`);
+        const reviews = await res.json();
+        const list = document.getElementById("reviewsList");
+        
+        if (reviews.length === 0) {
+            list.innerHTML = "<p style='color:#aaa'>এখনো কোনো review নেই।</p>";
+            return;
+        }
+
+        list.innerHTML = "<h3 style='margin-bottom:15px;'>সবার Review</h3>";
+        reviews.forEach(r => {
+            list.innerHTML += `
+                <div style="background:#2a2a2a; padding:15px; border-radius:8px; margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                        <strong>${r.author}</strong>
+                        <span style="color:#f5c518;">⭐ ${r.rating}</span>
+                    </div>
+                    <p style="color:#ccc;">${r.content}</p>
+                </div>
+            `;
+        });
+    }
+    async function loadPopularMovies(page = 1) {
+        const res = await fetch(`${API}/movies/popular?page=${page}`);
+        const data = await res.json();
+        displayMovies(data.results, page === 1);
+    }
+
+    async function searchMovies() {
+        const query = document.getElementById("searchInput").value;
+        if (!query) return;
+        document.getElementById("sectionTitle").innerText = `"${query}" এর ফলাফল`;
+        document.getElementById("loadMoreBtn").style.display = "none";
+        const res = await fetch(`${API}/movies/search?query=${query}`);
+        const data = await res.json();
+        displayMovies(data.results, true);
+    }
+
+    function displayMovies(movies, reset = false) {
+        const grid = document.getElementById("moviesGrid");
+        if (reset) grid.innerHTML = "";
+        movies.forEach(movie => {
+            const poster = movie.poster_path
+                ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+                : "https://via.placeholder.com/180x270?text=No+Image";
+           grid.innerHTML += `
+                <div class="movie-card" onclick="openMovie(${movie.id})">
+                    <img src="${poster}" alt="${movie.title}">
+                    <div class="info">
+                        <div class="title">${movie.title}</div>
+                        <div class="rating">⭐ ${movie.vote_average.toFixed(1)}</div>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    function loadMore() {
+        currentPage++;
+        document.getElementById("sectionTitle").innerText = "Popular Movies";
+        document.getElementById("loadMoreBtn").style.display = "block";
+        loadPopularMovies(currentPage);
+    }
+
+    loadPopularMovies();
+</script>
+<button id="loadMoreBtn" onclick="loadMore()" style="display:block; margin: 20px auto 40px; padding: 12px 40px; background: #e50914; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 16px;">আরও দেখুন</button>
+<!-- Movie Details Modal -->
+<div class="modal" id="movieModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <img id="modalBackdrop" src="" alt="">
+            <span class="close-btn" onclick="closeModal()">✕</span>
+        </div>
+        <div class="modal-body">
+            <h2 id="modalTitle"></h2>
+            <div class="meta" id="modalMeta"></div>
+            <p class="overview" id="modalOverview"></p>
+            <button class="trailer-btn" id="trailerBtn" onclick="playTrailer()" style="display:none">▶ Trailer দেখুন</button>
+            <div id="trailerContainer"></div>
+            <!-- Review Section -->
+            <div id="reviewSection" style="margin-top: 25px; border-top: 1px solid #333; padding-top: 20px;">
+                <h3 style="margin-bottom: 15px;">Review দিন</h3>
+                <input id="reviewAuthor" type="text" placeholder="আপনার নাম" 
+                    style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; border:none; background:#333; color:white;">
+                <textarea id="reviewContent" placeholder="আপনার মতামত লিখুন..." 
+                    style="width:100%; padding:10px; margin-bottom:10px; border-radius:5px; border:none; background:#333; color:white; height:100px;"></textarea>
+                <div style="margin-bottom:10px;">
+                    <span style="margin-right:10px;">Rating:</span>
+                    <select id="reviewRating" style="padding:8px; border-radius:5px; border:none; background:#333; color:white;">
+                        <option value="5">⭐⭐⭐⭐⭐ 5</option>
+                        <option value="4">⭐⭐⭐⭐ 4</option>
+                        <option value="3">⭐⭐⭐ 3</option>
+                        <option value="2">⭐⭐ 2</option>
+                        <option value="1">⭐ 1</option>
+                    </select>
+                </div>
+                <button onclick="submitReview()" 
+                    style="padding:10px 25px; background:#e50914; color:white; border:none; border-radius:5px; cursor:pointer; font-size:15px;">
+                    Submit করুন
+                </button>
+                <div id="reviewsList" style="margin-top:20px;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>
